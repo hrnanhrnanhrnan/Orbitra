@@ -64,10 +64,6 @@ BenchmarkDotNet.Artifacts/
 project.lock.json
 project.fragment.lock.json
 
-artifacts/
-!artifacts/local-feed/
-!artifacts/local-feed/.gitignore
-
 # Tye
 .tye/
 
@@ -485,3 +481,9 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Ignore local-feed
+artifacts/local-feed/*
+
+# ...except for placeholder
+!artifacts/local-feed/.gitkeep
