@@ -1,0 +1,25 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>    
+    <UseLocalPackages>true</UseLocalPackages>
+  </PropertyGroup>
+
+  <!-- Dev: Build towards the local projects. Analyzers is injected trough Directory.Build.props -->
+  <ItemGroup Condition="'$(UseLocalPackages)' == 'true'">
+    <ProjectReference Include="..\..\src\Orbitra\Orbitra.csproj" />
+  </ItemGroup>
+
+  <!-- Nuget mode: Use locally packaged projects 
+   (make sure to run pack.ps1 in root and set OrbitraVersion) -->
+  <ItemGroup Condition="'$(UseLocalPackages)' != 'true'">
+    <PackageReference Include="Orbitra" Version="$(OrbitraVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FluentValidation" Version="12.0.0" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,75 @@
+root = true
+
+# Globally
+[*.{cs,vb}]
+# Aktivera analyser
+dotnet_analyzer_diagnostic.category-Performance.severity = warning
+dotnet_analyzer_diagnostic.category-Reliability.severity = warning
+dotnet_analyzer_diagnostic.category-Style.severity = suggestion
+dotnet_analyzer_diagnostic.category-Usage.severity = warning
+dotnet_analyzer_diagnostic.category-Design.severity = warning
+
+# C# specific rules
+[*.cs]
+# No force or suggestions for either var och explicit type, use whatever you like
+dotnet_diagnostic.IDE0007.severity = none   # Prefer var
+dotnet_diagnostic.IDE0008.severity = none   # Prefer explicit type
+
+# "Possible multiple enumeration" warnings
+dotnet_diagnostic.CA1851.severity = warning
+
+# No force for "Use block body for method"
+csharp_style_expression_bodied_methods = when_possible:silent
+dotnet_diagnostic.IDE0021.severity = none   # 'Use block body for constructors'
+dotnet_diagnostic.IDE0022.severity = none   # 'Use block body for methods'
+dotnet_diagnostic.IDE0061.severity = none
+
+# Silent use discard suggestions
+dotnet_diagnostic.IDE0058.severity = silent
+
+# Expression-bodied methods/property does not have to have block bodies
+csharp_style_expression_bodied_properties = when_possible:silent
+csharp_style_expression_bodied_accessors = when_possible:silent
+csharp_style_expression_bodied_constructors = when_possible:silent
+
+# Force braces for control flow
+csharp_prefer_braces = always:error
+dotnet_diagnostic.IDE0011.severity = error
+
+# Prefer modern C#
+csharp_style_prefer_switch_expression = true:suggestion
+csharp_style_prefer_pattern_matching = true:suggestion
+
+# Namespaces
+csharp_style_namespace_declarations = file_scoped:warning
+
+# Usings
+csharp_using_directive_placement = outside_namespace:warning
+
+# Null config
+dotnet_style_null_propagation = true:suggestion
+dotnet_style_coalesce_expression = true:suggestion
+
+# readonly fields is recommended
+dotnet_style_readonly_field = true:suggestion
+
+# Generally
+indent_style = space
+indent_size = 4
+tab_width = 4
+end_of_line = lf
+charset = utf-8-bom
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+# Ignore auto generated code
+[*.Designer.cs]
+dotnet_analyzer_diagnostic.severity = none
+
+[*.g.cs]
+dotnet_analyzer_diagnostic.severity = none
+dotnet_diagnostic.IDE0005.severity = none
+
+[*Generated*.cs]
+dotnet_analyzer_diagnostic.severity = none
+dotnet_diagnostic.IDE0005.severity = none

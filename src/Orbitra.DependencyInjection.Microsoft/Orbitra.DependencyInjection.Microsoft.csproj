@@ -1,0 +1,36 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+
+    <PackageId>Orbitra.DependencyInjection.Microsoft</PackageId>
+    <Description>Source-generated dispatcher with flexible pipelines.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Orbitra\Orbitra.csproj" />
+  </ItemGroup>
+
+  <!-- Builds the generator before packaging -->
+  <Target Name="BuildAnalyzer" BeforeTargets="Pack">
+    <MSBuild Projects="..\Orbitra.Generators.DIMicrosoft\Orbitra.Generators.DIMicrosoft.csproj"
+             Targets="Build"
+             Properties="Configuration=$(Configuration)" />
+  </Target>
+
+  <!-- Package the generator as an analyzer -->
+  <ItemGroup>
+    <None Include="..\Orbitra.Generators.DIMicrosoft\bin\$(Configuration)\netstandard2.0\Orbitra.Generators.DIMicrosoft.dll"
+          Pack="true"
+          PackagePath="analyzers/dotnet/cs"
+          Visible="false" />
+  </ItemGroup>
+
+</Project>

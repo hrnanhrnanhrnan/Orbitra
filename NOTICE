@@ -1,0 +1,15 @@
+Orbitra
+This product is licensed under the Apache License, Version 2.0.
+
+Copyright © 2025 Robin Hörnkvist.
+This product includes software developed by Robin Hörnkvist.
+
+If you redistribute the Work, you must preserve this NOTICE and include any third-party attributions (if applicable) either here, in source headers, or in your build artifacts’ notice files.
+
+Third-party attributions (example structure):
+
+    Component: ExampleLib
+    License: MIT
+    Copyright: (c) Example Authors
+    Source: https://example.org/repo
+    Notes: Used for XYZ functionality.

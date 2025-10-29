@@ -1,0 +1,38 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <UseLocalPackages>true</UseLocalPackages>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <CompilerGeneratedFilesOutputPath>$(BaseIntermediateOutputPath)generated</CompilerGeneratedFilesOutputPath>
+  </PropertyGroup>
+
+  <!-- Dev: Build towards the local projects. Analyzers is injected trough Directory.Build.props -->
+  <ItemGroup Condition="'$(UseLocalPackages)' == 'true'">
+    <ProjectReference Include="..\..\src\Orbitra\Orbitra.csproj" />
+    <ProjectReference Include="..\..\src\Orbitra.DependencyInjection.Microsoft\Orbitra.DependencyInjection.Microsoft.csproj" />
+  </ItemGroup>
+
+  <!-- Nuget mode: Use locally packaged projects 
+   (make sure to run pack.ps1 in root and set OrbitraVersion and OrbitraDIMicrosoftVersion to the packaged version) -->
+  <ItemGroup Condition="'$(UseLocalPackages)' != 'true'">
+    <PackageReference Include="Orbitra" Version="$(OrbitraVersion)" />
+    <PackageReference Include="Orbitra.DependencyInjection.Microsoft" Version="$(OrbitraVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.2" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.0" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,163 @@
+name: Check CLA Acknowledgments (Strict)
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+    branches:
+      - main
+      - dev
+      - 'release/**'
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+jobs:
+  check-cla:
+    # Dont run for usual issues, but for PR comments
+    if: github.event_name != 'issue_comment' || github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check CLA acknowledgments (strict)
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const OWNER = 'hrnanhrnanhrnan'
+            const PROTECTED = /^(main|dev|release\/.*)$/;
+            const CLA_REGEX = /I have read and agree to the Orbitra CLA in CLA\.md/i;
+
+            // Fetch PR object depending on event type
+            let pr = context.payload.pull_request;
+            if (!pr && context.payload.issue && context.payload.issue.pull_request) {
+              const prNumber = context.payload.issue.number;
+              const { data } = await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: prNumber
+              });
+              pr = data;
+            }
+            if (!pr) {
+              core.notice('No PR context. Skipping.');
+              return;
+            }
+
+            // Only run for protected target branches
+            const target = pr.base.ref;
+            if (!PROTECTED.test(target)) {
+              core.notice(`Target branch '${target}' is not protected. Skipping CLA check.`);
+              return;
+            }
+
+            // Skip checks for OWNER's
+            if (pr.user.login === OWNER) {
+              core.notice(`PR author is '${OWNER}'. Skipping CLA check for owner PRs.`);
+              return;
+            }
+
+            const authorLogin = pr.user.login;
+
+            // Hämta alla issue-kommentarer på PR:n
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pr.number,
+              per_page: 100
+            });
+
+            // PR author has to confirm either in PR description OR in a comment
+            const authorAck =
+              (pr.body && CLA_REGEX.test(pr.body)) ||
+              comments.some(c => c.user?.login === authorLogin && CLA_REGEX.test(c.body || ''));
+
+            if (!authorAck) {
+              core.setFailed(`CLA: PR author '${authorLogin}' must include “I have read and agree to the Orbitra CLA in CLA.md” in the PR description or as a comment.`);
+              return;
+            }
+
+            // Fetch commits and map to contributors
+            const commits = await github.paginate(github.rest.pulls.listCommits, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              per_page: 100
+            });
+
+            const mappedContributors = new Set(); // GitHub users that can be required comments from
+            const unmappedCommits = [];           // Commits without user mappnings (strict fail)
+
+            for (const c of commits) {
+              const a = c.author;     // GitHub user objects or null
+              const m = c.committer;  // GitHub user objects or null
+
+              const authorIsUser = a && a.type === 'User';
+              const committerIsUser = m && m.type === 'User';
+
+              // Allowed bots
+              const isBot = (a && a.type === 'Bot') || (m && m.type === 'Bot');
+
+              if (authorIsUser) mappedContributors.add(a.login);
+              if (committerIsUser) mappedContributors.add(m.login);
+
+              // Om varken author eller committer mappas till User (och inte bot) => unmapped
+              // If neither author or committer maps to User (and not a bot) equals to unmapped
+              if (!authorIsUser && !committerIsUser && !isBot) {
+                unmappedCommits.push({
+                  sha: c.sha.slice(0, 12),
+                  authorName: c.commit?.author?.name || '',
+                  authorEmail: c.commit?.author?.email || '',
+                  committerName: c.commit?.committer?.name || '',
+                  committerEmail: c.commit?.committer?.email || ''
+                });
+              }
+            }
+
+            // Make sure that PR author exists
+            mappedContributors.add(authorLogin);
+
+            // Strict fail on unmapped commits
+            if (unmappedCommits.length > 0) {
+              const lines = unmappedCommits.map(u =>
+                `- ${u.sha}  author: ${u.authorName} <${u.authorEmail}>  committer: ${u.committerName} <${u.committerEmail}>`
+              ).join('\n');
+
+              core.setFailed(
+                `CLA: Some commits are not associated with any GitHub user (author/committer unmapped):\n` +
+                `${lines}\n\n` +
+                `Each commit must be associated with a GitHub user. Ask the contributor to:\n` +
+                `1) Configure Git with a GitHub-verified or noreply email\n` +
+                `   git config user.name "Their Name"\n` +
+                `   git config user.email "<their_github_noreply_or_verified_email>"\n` +
+                `2) Re-write commit authorship:\n` +
+                `   # For the last commit\n` +
+                `   git commit --amend --reset-author --no-edit\n` +
+                `   # For multiple commits\n` +
+                `   git rebase -i origin/${target}\n` +
+                `   # mark each as 'edit', then run: git commit --amend --reset-author --no-edit; git rebase --continue\n` +
+                `3) Push with: git push --force-with-lease\n\n` +
+                `Alternatively: add a proper "Co-authored-by: Name <github-verified-or-noreply-email>" trailer and amend.`
+              );
+              return;
+            }
+
+            // All other contributors (excluding repo owner and PR author) has to comment the CLA text
+            const others = [...mappedContributors].filter(l => l && l !== authorLogin && l !== OWNER);
+
+            const missing = [];
+            for (const login of others) {
+              const ok = comments.some(c => c.user?.login === login && CLA_REGEX.test(c.body || ''));
+              if (!ok) missing.push(login);
+            }
+
+            if (missing.length) {
+              core.setFailed(`CLA: The following contributors must comment with “I have read and agree to the Orbitra CLA in CLA.md”: ${missing.join(', ')}`);
+              return;
+            }
+
+            core.notice('CLA: All required acknowledgments are present and all commits are mapped to GitHub users.');

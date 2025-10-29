@@ -1,0 +1,214 @@
+name: Check Release Tag, then Release
+
+on:
+  push:
+    tags:
+      - 'core/v*'
+      - 'abstractions/v*'
+      - 'di-microsoft/v*'
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      project: ${{ steps.parse.outputs.project }}
+      packageId: ${{ steps.parse.outputs.packageId }}
+      version: ${{ steps.parse.outputs.version }}
+      frameworks: ${{ steps.getfw.outputs.frameworks }}
+      matrix_json: ${{ steps.getfw.outputs.matrix_json }}
+      first_framework: ${{ steps.getfw.outputs.first_framework }}
+      is_netstandard: ${{ steps.getfw.outputs.is_netstandard }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify pusher and release branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          allowed="hrnanhrnanhrnan"
+          if [ "${GITHUB_ACTOR}" != "$allowed" ]; then
+            echo "Only @$allowed may push release tags."
+            exit 1
+          fi
+
+          git fetch --all --tags --prune
+          ref="${GITHUB_REF#refs/tags/}"
+          prefix="${ref%%/*}"
+          version="${ref#*/}"
+          version="${version#v}"
+          expected="release/${prefix}/v${version}"
+
+          if ! git show-ref --quiet "refs/remotes/origin/${expected}"; then
+            echo "Expected release branch '${expected}' not found."
+            exit 1
+          fi
+
+          tag_sha="$(git rev-list -n 1 "${GITHUB_REF}")"
+          if ! git branch -r --contains "${tag_sha}" | grep -q "origin/${expected}"; then
+            echo "Tag not contained in release branch."
+            exit 1
+          fi
+
+      - id: parse
+        shell: bash
+        run: |
+          REF="${GITHUB_REF#refs/tags/}"
+          PKG="${REF%%/*}"
+          VER="${REF#*/}"
+          VER="${VER#v}"
+
+          case "$PKG" in
+            abstractions)
+              PROJECT="src/Orbitra.Abstractions/Orbitra.Abstractions.csproj"
+              PACKAGEID="Orbitra.Abstractions"
+              ;;
+            core)
+              PROJECT="src/Orbitra/Orbitra.csproj"
+              PACKAGEID="Orbitra"
+              ;;
+            di-microsoft)
+              PROJECT="src/Orbitra.DependencyInjection.Microsoft/Orbitra.DependencyInjection.Microsoft.csproj"
+              PACKAGEID="Orbitra.DependencyInjection.Microsoft"
+              ;;
+            *)
+              echo "Unknown package: $PKG"
+              exit 1
+              ;;
+          esac
+
+          echo "project=$PROJECT"     >> $GITHUB_OUTPUT
+          echo "packageId=$PACKAGEID" >> $GITHUB_OUTPUT
+          echo "version=$VER"         >> $GITHUB_OUTPUT
+
+      - name: Ensure xmllint
+        run: |
+          if ! command -v xmllint >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y libxml2-utils
+          fi
+
+      - id: getfw
+        shell: bash
+        run: |
+          FWS=$(xmllint --xpath "string(//TargetFrameworks)" "${{ steps.parse.outputs.project }}" 2>/dev/null || true)
+          if [ -z "$FWS" ]; then
+            FRAMEWORKS=$(xmllint --xpath "string(//TargetFramework)" "${{ steps.parse.outputs.project }}")
+          else
+            FRAMEWORKS="$FWS"
+          fi
+
+          if [ "$FRAMEWORKS" = "netstandard2.0" ]; then
+            echo "is_netstandard=true" >> $GITHUB_OUTPUT
+          else
+            echo "is_netstandard=false" >> $GITHUB_OUTPUT
+          fi
+
+          IFS=';' read -r -a arr <<< "$FRAMEWORKS"
+          first="${arr[0]}"
+          echo "first_framework=$first" >> $GITHUB_OUTPUT
+
+          printf '%s\n' "${arr[@]}" | jq -R . | jq -s . > /tmp/frameworks.json
+          echo "frameworks=$(cat /tmp/frameworks.json)" >> $GITHUB_OUTPUT
+
+          jq '[ .[] | {framework: ., sdk: ( (.[3:] + ".x") ) } ]' /tmp/frameworks.json > /tmp/matrix.json
+          echo "matrix_json=$(cat /tmp/matrix.json)" >> $GITHUB_OUTPUT
+
+  build-test-pack-netstandard:
+    needs: detect
+    if: ${{ needs.detect.outputs.is_netstandard == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - run: dotnet restore ${{ needs.detect.outputs.project }}
+      - run: dotnet build   ${{ needs.detect.outputs.project }} -c Release --no-restore
+      - run: dotnet test    ${{ needs.detect.outputs.project }} -c Release --no-build
+
+      - name: Pack
+        run: >
+          dotnet pack ${{ needs.detect.outputs.project }}
+          -c Release
+          --no-build
+          --output ./nupkgs
+          -p:Version=${{ needs.detect.outputs.version }}
+          -p:PackageId=${{ needs.detect.outputs.packageId }}
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ./nupkgs/*.nupkg
+            ./nupkgs/*.snupkg
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push to NuGet
+        run: >
+          dotnet nuget push "./nupkgs/*"
+          --api-key "${{ secrets.NUGET_API_KEY }}"
+          --source https://api.nuget.org/v3/index.json
+          --skip-duplicate
+
+  build-test-pack-multi:
+    needs: detect
+    if: ${{ needs.detect.outputs.is_netstandard != 'true' }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.detect.outputs.matrix_json) }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ matrix.sdk }}
+
+      - name: Restore
+        run: dotnet restore ${{ needs.detect.outputs.project }}
+
+      - name: Build
+        run: dotnet build ${{ needs.detect.outputs.project }} -c Release --no-restore -f ${{ matrix.framework }}
+
+      - name: Test
+        run: dotnet test ${{ needs.detect.outputs.project }} -c Release --no-build -f ${{ matrix.framework }}
+
+      - name: Pack
+        if: ${{ matrix.framework == needs.detect.outputs.first_framework }}
+        run: >
+          dotnet pack ${{ needs.detect.outputs.project }}
+          -c Release
+          --no-build
+          --output ./nupkgs
+          -p:Version=${{ needs.detect.outputs.version }}
+          -p:PackageId=${{ needs.detect.outputs.packageId }}
+
+      - name: Create Release
+        if: ${{ matrix.framework == needs.detect.outputs.first_framework }}
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ./nupkgs/*.nupkg
+            ./nupkgs/*.snupkg
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push to NuGet
+        if: ${{ matrix.framework == needs.detect.outputs.first_framework }}
+        run: >
+          dotnet nuget push "./nupkgs/*"
+          --api-key "${{ secrets.NUGET_API_KEY }}"
+          --source https://api.nuget.org/v3/index.json
+          --skip-duplicate

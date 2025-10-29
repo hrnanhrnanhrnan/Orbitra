@@ -1,0 +1,59 @@
+name: Build and Test (auto TFM)
+
+on:
+  push:
+    branches: ['main', 'dev', 'release/**']
+  pull_request:
+    branches: ['**']
+
+concurrency:
+  group: build-and-test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect highest required .NET SDK
+        id: tfm
+        shell: bash
+        run: |
+          mapfile -t TFMS < <(grep -hoE 'net[0-9]+\.[0-9]+' -r --include="*.csproj" || true)
+          if [ ${#TFMS[@]} -eq 0 ]; then
+            echo "sdk=8.0.x" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          HIGHEST=$(printf "%s\n" "${TFMS[@]}" | sed -E 's/net([0-9]+\.[0-9]+)/\1/' | sort -V | tail -n1)
+          echo "sdk=${HIGHEST}.x" >> $GITHUB_OUTPUT
+
+      - name: Set up .NET ${{ steps.tfm.outputs.sdk }}
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ steps.tfm.outputs.sdk }}
+          cache: true
+          cache-dependency-path: |
+            **/*.sln
+            **/*.csproj
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --configuration Release --no-restore
+
+      - name: Enforce code style
+        run:
+          dotnet format analyzers --verify-no-changes --severity error --include "src/**" "tests/**" --exclude "samples/**"
+
+      - name: Test
+        run: dotnet test --configuration Release --no-build --verbosity normal

@@ -1,0 +1,7 @@
+POST https://localhost:7254/user
+Content-Type: application/json
+
+{
+    "userName": "Robin",
+    "validate": true
+}

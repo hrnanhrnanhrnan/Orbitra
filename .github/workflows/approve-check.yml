@@ -1,0 +1,92 @@
+name: Check Approver
+
+on:
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  check-approver:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check approver for protected branches
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const ownerLogin = 'hrnanhrnanhrnan'
+            const pr = context.payload.pull_request
+            if (!pr) {
+              core.notice('No PR payload. Skipping.')
+              return
+            }
+
+            const target = pr.base.ref
+            const isProtected = /^(main|dev|release\/.*)$/.test(target)
+            if (!isProtected) {
+              core.notice(`Target branch '${target}' is not protected. Skipping.`)
+              return
+            }
+
+            if (pr.user.login === ownerLogin) {
+              core.notice(`PR author is '${ownerLogin}'. Skipping approval requirement.`)
+              return
+            }
+
+            const fs = require('fs')
+            let codeowners
+            try {
+              codeowners = fs.readFileSync('.github/CODEOWNERS', 'utf8')
+            } catch {
+              core.setFailed('Could not read .github/CODEOWNERS')
+              return
+            }
+
+            const lines = codeowners
+              .split('\n')
+              .map(x => x.trim())
+              .filter(Boolean)
+              .filter(x => !x.startsWith('#'))
+
+            let required = []
+            for (const line of lines) {
+              const [pattern, ...owners] = line.split(/\s+/)
+              if (!pattern.startsWith('branch:')) continue
+              const bp = pattern.replace('branch:', '')
+              const rx = new RegExp('^' + bp.replace(/\*/g, '.*') + '$')
+              if (rx.test(target)) {
+                required.push(...owners.map(o => o.replace(/^@/, '')))
+              }
+            }
+
+            required = [...new Set(required)]
+            if (required.length === 0) {
+              core.setFailed(`No approvers defined for branch '${target}' in CODEOWNERS.`)
+              return
+            }
+
+            const { data: reviews } = await github.rest.pulls.listReviews({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number
+            })
+
+            const approvedBy = [...new Set(
+              reviews.filter(r => r.state === 'APPROVED').map(r => r.user.login)
+            )]
+
+            const ok = required.some(u => approvedBy.includes(u))
+            if (!ok) {
+              core.setFailed(`PR must be approved by one of: ${required.join(', ')}`)
+              return
+            }
+
+            core.notice('PR approved by authorized approver.')
