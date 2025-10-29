@@ -4,6 +4,8 @@
     <LangVersion>latest</LangVersion>
     <PackageId>Orbitra.Abstractions</PackageId>
     <Description>Runtime types for the Orbitra ecosystem</Description>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <IsPackable>true</IsPackable>
   </PropertyGroup>
 </Project>

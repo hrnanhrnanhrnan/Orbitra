@@ -5,9 +5,11 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <Deterministic>true</Deterministic>
-
     <PackageId>Orbitra.DependencyInjection.Microsoft</PackageId>
-    <Description>Source-generated dispatcher with flexible pipelines.</Description>
+    <Description>Source-generated DI extensions to integrate Orbitra into ASP.NET Core</Description>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <IsPackable>true</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
