@@ -3,7 +3,9 @@ name: Check Release Tag, then Release
 on:
   push:
     tags:
-      - 'v*'   # Only clean version tags (v1.2.3)
+      - 'core/v*'
+      - 'abstractions/v*'
+      - 'di-microsoft/v*'
 
 permissions:
   contents: write
@@ -23,7 +25,6 @@ jobs:
       matrix_json: ${{ steps.getfw.outputs.matrix_json }}
       first_framework: ${{ steps.getfw.outputs.first_framework }}
       is_netstandard: ${{ steps.getfw.outputs.is_netstandard }}
-
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,40 +38,38 @@ jobs:
 
           allowed="hrnanhrnanhrnan"
           if [ "${GITHUB_ACTOR}" != "$allowed" ]; then
-            echo "Only @$allowed is allowed to push release tags."
+            echo "Only @$allowed may push release tags."
             exit 1
           fi
 
+          # fetch only release branches (avoid tag clobber)
           git fetch origin "refs/heads/release/*:refs/remotes/origin/release/*" --prune
-          
-          tag_ref="${GITHUB_REF#refs/tags/}"   # v1.0.0
-          tag_ver="${tag_ref#v}"
-          tag_sha="$(git rev-list -n 1 "${GITHUB_REF}")"
 
-          pkgs=( core abstractions di-microsoft )
+          ref="${GITHUB_REF#refs/tags/}"      # e.g. core/v1.0.0
+          pkg="${ref%%/*}"                    # core | abstractions | di-microsoft
+          tag="${ref#*/}"                     # v1.0.0
+          ver="${tag#v}"                      # 1.0.0
+          expected="release/${pkg}/v${ver}"
 
-          matches=()
-          for p in "${pkgs[@]}"; do
-            branch="release/${p}/v${tag_ver}"
+          case "$pkg" in
+            core|abstractions|di-microsoft) ;;
+            *) echo "Unknown package prefix: $pkg"; exit 1 ;;
+          esac
 
-            # Branch must exist and contain the tag commit
-            if git show-ref --quiet "refs/remotes/origin/${branch}"; then
-              if git branch -r --contains "${tag_sha}" | grep -q "origin/${branch}"; then
-                matches+=("$p")
-              fi
-            fi
-          done
-
-          if [ "${#matches[@]}" -ne 1 ]; then
-            echo "Tag ${tag_ref} must originate from exactly one release/<pkg>/v${tag_ver} branch."
+          if ! git show-ref --quiet "refs/remotes/origin/${expected}"; then
+            echo "Expected branch 'origin/${expected}' not found."
             exit 1
           fi
 
-          PKG="${matches[0]}"
+          tag_sha="$(git rev-list -n 1 "${GITHUB_REF}")"
+          if ! git branch -r --contains "${tag_sha}" | grep -qE "^\s*origin/${expected}$"; then
+            echo "Tag commit is not contained in 'origin/${expected}'."
+            exit 1
+          fi
 
-          echo "pkg=${PKG}"     >> $GITHUB_OUTPUT
-          echo "tag=${tag_ref}" >> $GITHUB_OUTPUT
-          echo "version=${tag_ver}" >> $GITHUB_OUTPUT
+          echo "pkg=${pkg}"       >> $GITHUB_OUTPUT
+          echo "version=${ver}"   >> $GITHUB_OUTPUT
+          echo "tag=${tag}"       >> $GITHUB_OUTPUT
 
       - id: parse
         shell: bash
@@ -92,20 +91,20 @@ jobs:
               PROJECT="src/Orbitra.DependencyInjection.Microsoft/Orbitra.DependencyInjection.Microsoft.csproj"
               PACKAGEID="Orbitra.DependencyInjection.Microsoft"
               ;;
-            *)
-              echo "Unknown package: $PKG"
-              exit 1
-              ;;
           esac
 
-          echo "project=$PROJECT" >> $GITHUB_OUTPUT
+          echo "project=$PROJECT"     >> $GITHUB_OUTPUT
           echo "packageId=$PACKAGEID" >> $GITHUB_OUTPUT
-          echo "version=$VER" >> $GITHUB_OUTPUT
+          echo "version=$VER"         >> $GITHUB_OUTPUT
 
-      - name: Ensure xmllint
+      - name: Ensure tools (xmllint, jq)
+        shell: bash
         run: |
           if ! command -v xmllint >/dev/null 2>&1; then
             sudo apt-get update && sudo apt-get install -y libxml2-utils
+          fi
+          if ! command -v jq >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y jq
           fi
 
       - id: getfw
@@ -127,21 +126,18 @@ jobs:
           IFS=';' read -r -a arr <<< "$FRAMEWORKS"
           first="${arr[0]}"
           echo "first_framework=$first" >> $GITHUB_OUTPUT
-
           printf '%s\n' "${arr[@]}" | jq -R . | jq -s . > /tmp/frameworks.json
           echo "frameworks=$(cat /tmp/frameworks.json)" >> $GITHUB_OUTPUT
-
           jq '[ .[] | {framework: ., sdk: ( (.[3:] + ".x") ) } ]' /tmp/frameworks.json > /tmp/matrix.json
           echo "matrix_json=$(cat /tmp/matrix.json)" >> $GITHUB_OUTPUT
 
-      # Delete tag if validation failed
       - name: Cleanup tag on verify failure
         if: failure()
         shell: bash
         run: |
           set -euo pipefail
           ref="${GITHUB_REF#refs/tags/}"
-          echo "Deleting invalid tag ${ref}..."
+          echo "Deleting failing tag ${ref}..."
           git tag -d "${ref}" || true
           git push origin ":refs/tags/${ref}" || true
 
@@ -159,8 +155,8 @@ jobs:
           dotnet-version: '8.0.x'
 
       - run: dotnet restore ${{ needs.detect.outputs.project }}
-      - run: dotnet build ${{ needs.detect.outputs.project }} -c Release --no-restore
-      - run: dotnet test ${{ needs.detect.outputs.project }} -c Release --no-build
+      - run: dotnet build   ${{ needs.detect.outputs.project }} -c Release --no-restore
+      - run: dotnet test    ${{ needs.detect.outputs.project }} -c Release --no-build
 
       - name: Pack
         run: >
@@ -171,7 +167,6 @@ jobs:
           -p:Version=${{ needs.detect.outputs.version }}
           -p:PackageId=${{ needs.detect.outputs.packageId }}
 
-      # Short-lived NuGet API key via OIDC
       - name: NuGet login (OIDC → temp API key)
         uses: NuGet/login@v1
         id: login
@@ -204,7 +199,6 @@ jobs:
     strategy:
       matrix:
         include: ${{ fromJSON(needs.detect.outputs.matrix_json) }}
-
     steps:
       - uses: actions/checkout@v4
 
@@ -212,9 +206,14 @@ jobs:
         with:
           dotnet-version: ${{ matrix.sdk }}
 
-      - run: dotnet restore ${{ needs.detect.outputs.project }}
-      - run: dotnet build ${{ needs.detect.outputs.project }} -c Release --no-restore -f ${{ matrix.framework }}
-      - run: dotnet test ${{ needs.detect.outputs.project }} -c Release --no-build -f ${{ matrix.framework }}
+      - name: Restore
+        run: dotnet restore ${{ needs.detect.outputs.project }}
+
+      - name: Build
+        run: dotnet build ${{ needs.detect.outputs.project }} -c Release --no-restore -f ${{ matrix.framework }}
+
+      - name: Test
+        run: dotnet test ${{ needs.detect.outputs.project }} -c Release --no-build -f ${{ matrix.framework }}
 
       - name: Pack
         if: ${{ matrix.framework == needs.detect.outputs.first_framework }}
@@ -226,7 +225,6 @@ jobs:
           -p:Version=${{ needs.detect.outputs.version }}
           -p:PackageId=${{ needs.detect.outputs.packageId }}
 
-      # Short-lived NuGet API key via OIDC
       - name: NuGet login (OIDC → temp API key)
         if: ${{ matrix.framework == needs.detect.outputs.first_framework }}
         uses: NuGet/login@v1
@@ -252,7 +250,6 @@ jobs:
           --source https://api.nuget.org/v3/index.json
           --skip-duplicate
 
-  # Global cleanup: delete the tag if ANY job fails
   cleanup:
     if: failure()
     runs-on: ubuntu-latest
