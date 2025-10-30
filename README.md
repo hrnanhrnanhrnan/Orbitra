@@ -1,16 +1,40 @@
 <img src="./assets/logo.png" alt="Orbitra logo" width="90">
 
 # Orbitra
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)  
+[![NuGet - Orbitra](https://img.shields.io/nuget/v/Orbitra.svg?label=Orbitra&logo=nuget)](https://www.nuget.org/packages/Orbitra)  
+[![NuGet - Orbitra.Abstractions](https://img.shields.io/nuget/v/Orbitra.Abstractions.svg?label=Orbitra.Abstractions&logo=nuget)](https://www.nuget.org/packages/Orbitra.Abstractions)  
+[![NuGet - Orbitra.DependencyInjection.Microsoft](https://img.shields.io/nuget/v/Orbitra.DependencyInjection.Microsoft.svg?label=Orbitra.DependencyInjection.Microsoft&logo=nuget)](https://www.nuget.org/packages/Orbitra.DependencyInjection.Microsoft)
 
 **Orbitra** is a lightweight, high-performance alternative to MediatR for modern .NET.  
 It provides **compile-time (source-generated) dispatch** and a **fluent, type-safe pipeline** for cross-cutting concerns (logging, validation, metrics, auth, etc.), with predictable performance and minimal allocations.
 
 > **Highlights**
-> - **Zero-reflection dispatch** via source generation
+> - **Zero-reflection dispatch** via source generation  
 > - Clear **Commands** vs **Queries**
 > - Fluent pipeline rules: `EnabledWhen`, `Include*`, `Exclude*`, `When`, `Unless` and the fallback **`OtherwiseAll()`**
 > - Runs great in Minimal APIs, ASP.NET Core, console apps, workers, etc.
+
+---
+
+## Table of Contents
+
+- [Packages in the Orbitra Ecosystem](#packages-in-the-orbitra-ecosystem)  
+- [Quick Start](#quick-start)  
+- [Generated registration](#generated-registration)  
+- [Handler lifetime selection](#handler-lifetime-selection)  
+- [Requests & handlers](#requests--handlers)  
+- [Dispatching](#dispatching)  
+- [Pipelines (cross-cutting behaviours)](#pipelines-cross-cutting-behaviours)  
+- [Fluent rules](#fluent-rules)  
+- [Complete real example](#complete-real-example)  
+- [Advanced combinator: `OtherwiseAll`](#advanced-combinator-otherwiseall)  
+- [Benchmarks](#benchmarks)  
+  - [Benchmark methodology (reproducible)](#benchmark-methodology-reproducible)  
+  - [How to run benchmarks locally](#how-to-run-benchmarks-locally)  
+- [Contributing](#contributing)  
+- [License](#license)  
+- [Where to next?](#where-to-next)
 
 ---
 
@@ -24,41 +48,50 @@ Orbitra ships as three NuGet packages:
 | **Orbitra.Abstractions** | Runtime contracts (requests, handlers, pipeline abstractions). | `dotnet add package Orbitra.Abstractions` |
 | **Orbitra.DependencyInjection.Microsoft** | Minimal adapter for `IServiceCollection` **+** source-generated DI extensions. | `dotnet add package Orbitra.DependencyInjection.Microsoft` |
 
+> Installing `Orbitra.DependencyInjection.Microsoft` will transitively install `Orbitra` and `Orbitra.Abstractions`.
+
 > The Microsoft adapter binds open-generic pipeline behaviours into the container and exposes **source-generated** extension methods for wiring Orbitra into `IServiceCollection`.
 
 ---
 
-
 ## Quick Start
 
+Two common installation paths:
+
+**1. Custom DI / Manual wiring**
 ```bash
-dotnet add package Orbitra # adds Orbitra and Orbitra.Abstractions
-dotnet add package Orbitra.Abstractions # adds Orbitra.Abstractions
-dotnet add package Orbitra.DependencyInjection.Microsoft # adds Orbitra, Orbitra.Abstractions and Orbitra.DependencyInjection.Microsoft
+dotnet add package Orbitra
+```
+
+**2. ASP.NET Core with Microsoft DI (recommended)**
+```bash
+dotnet add package Orbitra.DependencyInjection.Microsoft
 ```
 
 ---
 
 ## Generated registration
 
-The source generator in `Orbitra.DependencyInjection.Microsoft` adds extensions like:
+The source generator in `Orbitra.DependencyInjection.Microsoft` emits the namespace:
 
 ```csharp
 using Orbitra.DependencyInjection.Microsoft.Generated;
-
-builder.Services
-    .AddDispatcher()                 // registers IDispatcher + pipeline registry
-    .AddHandlers();                  // registers discovered handlers (default lifetime: Transient)
 ```
----
 
-### Handler lifetime selection
-
-You can set a **default lifetime for all discovered handlers** when calling `AddHandlers(...)`.  
-Handlers that use `[HandlerLifetime(...)]` **override** that default.
+Which adds extensions like:
 
 ```csharp
-// Register all handlers as Scoped, unless a handler class has [HandlerLifetime(...)]
+builder.Services
+    .AddDispatcher()                 // registers IDispatcher + pipeline registry
+    .AddHandlers();                  // registers discovered handlers (default Lifetime: Transient)
+```
+
+---
+
+## Handler lifetime selection
+
+```csharp
+// Register all handlers as Scoped, unless a handler overrides
 builder.Services
     .AddDispatcher()
     .AddHandlers(TypeLifetime.Scoped);
@@ -69,6 +102,16 @@ builder.Services
 [HandlerLifetime(TypeLifetime.Singleton)]
 internal sealed class CreateUserCommandHandler : ICommandHandler<CreateUserCommand, string> { /* ... */ }
 ```
+
+✅ **Important note when using your own DI (no Microsoft adapter):**  
+The Microsoft adapter **source-generates** code that scans for `HandlerLifetimeAttribute`.  
+If you build your own container or registration layer, you must manually:
+
+- scan for handler types
+- detect `[HandlerLifetime(...)]`
+- override default lifetime when the attribute is present
+
+This behaviour is included automatically when using `Orbitra.DependencyInjection.Microsoft`.
 
 ---
 
@@ -112,16 +155,13 @@ internal sealed class GetUserQueryHandler : IQueryHandler<GetUserQuery, UserDto>
 }
 ```
 
-### C. Commands (ICommand / ICommandHandler) with per-handler lifetime
+### C. Commands (ICommand / ICommandHandler)
 
 ```csharp
 using Orbitra.Abstractions.Requests;
-using Orbitra.Core;
-using Orbitra.Core.Attributes;
 
 public sealed record CreateUserCommand(string UserName) : ICommand<string>;
 
-[HandlerLifetime(TypeLifetime.Scoped)] // overrides AddHandlers(...) default
 internal sealed class CreateUserCommandHandler : ICommandHandler<CreateUserCommand, string>
 {
     public Task<string> HandleAsync(CreateUserCommand command, CancellationToken token = default)
@@ -148,7 +188,7 @@ app.MapGet("/ping", (PingRequest request, IDispatcher dispatcher, CancellationTo
 
 ## Pipelines (cross-cutting behaviours)
 
-Create behaviours once, configure where/when they run with fluent rules.
+Create behaviours once, configure when they run with fluent rules.
 
 ```csharp
 internal sealed class LoggingBehaviour<TRequest, TResult> : IPipelineBehaviour<TRequest, TResult>
@@ -394,17 +434,6 @@ Validation is always run, except for system generated users.
 
 ---
 
-## Summary of Usage
-
-| Extension             | Use case |
-|----------------------|----------|
-| `WhenRequestIs<T>`   | Run **only for one specific type**. |
-| `WhenRequest<T>`     | Run **only for one type** when the **predicate is true**. |
-| `UnlessRequestIs<T>` | Run **for all except** this one type. |
-| `UnlessRequest<T>`   | Run **for all except** when request is this type and **predicate is true**. |
-
----
-
 ## Complete example – Real e-commerce pipeline
 
 This is a realistic configuration for an e-commerce system.
@@ -450,7 +479,6 @@ Assume a typical dispatch set (as used in tests):
 - Commands: `CreateUserCommand`, `UpdateUserCommand`
 - Queries:  `GetUserQuery`, `GetServiceHealthQuery`
 
-### `OtherwiseAll()`
 Attach this **after** a conditional (`When` or `Unless`) to say:
 > If the conditional does **not** match, then run the behaviour for **all** requests.
 
@@ -472,42 +500,41 @@ This matches tests:
 
 ## Benchmarks
 
-MediatR is a great library and widely used in .NET applications. Orbitra targets similar scenarios but focuses specifically on compile-time dispatch and performance-critical workloads. The following benchmarks show typical differences in execution time and memory allocation.
+MediatR is a great library and widely used. Since Orbitra targets similar scenarios but focuses on compile-time dispatch and lean pipelines, MediatR served as a natural baseline for comparison.
 
-We ran benchmarks using [BenchmarkDotNet](https://benchmarkdotnet.org/):
-- **No pipeline** – basic dispatch with no extra behaviours
-- **One pipeline behaviour**
-- **Three pipeline behaviours**
-- **Nine pipeline behaviours**
+### Benchmark methodology (reproducible)
 
-> **Machine specs:**
-> - .NET 9.0
-> - Windows 11
-> - AMD Ryzen 7 4700U with Radeon Graphics 2.00GHz, 1 CPU, 8 logical and 8 physical cores
+- Framework: **.NET 9.0**
+- Build configuration: **Release**, default GC, RyuJIT
+- Benchmark runner: **BenchmarkDotNet**
+- Code included under `benchmarks/` for verification
 
-### Results (without predicates)
+The example results shown below were produced on:
 
-Where every Orbitra pipeline behaviour is using the same setup as MediatR, i.e runs for all requests with no evaluating predicates.
+- OS: Windows 11
+- CPU: AMD Ryzen 7 4700U
 
-#### Performance (Mean Execution Time)
+Your numbers will vary based on hardware and operating system.
 
-| Scenario                      | Orbitra (ns) | MediatR (ns) | Improvement       |
-|------------------------------|----------------|--------------|-------------------|
-| **No pipeline**    | 22.89          | 89.55        | **~ 3.91× faster**   |
-| **One pipeline**   | 36.19         | 189.42       | **~ 5.24× faster**   |
-| **Three pipelines** | 135.94         | 311.61       | **~ 2.29× faster**   |
-| **Nine pipelines** | 538.03         | 938.70       | **~ 1.75× faster**   |
+---
 
+### Results (no predicates)
 
-#### Memory Usage
+| Scenario | Orbitra (ns) | MediatR (ns) | Improvement |
+|----------|--------------|--------------|-------------|
+| **No pipeline** | 22.89 | 89.55 | ~3.91× faster |
+| **One pipeline** | 36.19 | 189.42 | ~5.24× faster |
+| **Three pipelines** | 135.94 | 311.61 | ~2.29× faster |
+| **Nine pipelines** | 538.03 | 938.70 | ~1.75× faster |
 
-| Scenario                      | Orbitra (B) | MediatR (B) | Absolute Difference (B) | Difference |
-|------------------------------|---------------|-------------|--------------------------|------------|
-| **No pipeline**    | 96           | 288         | 192                      | **-66.7%**   |
-| **One pipeline**   | 200           | 600         | 400                      | **-66.7%**   |
-| **Three pipelines** | 168           | 960         | 792                      | **-82.5%**   |
-| **Nine pipelines** | 960           | 2552         | 1592                      | **-62.4%**   |
+Memory usage:
 
+| Scenario | Orbitra (B) | MediatR (B) | Diff |
+|----------|-------------|-------------|------|
+| **No pipeline** | 96 | 288 | -66.7% |
+| **One pipeline** | 200 | 600 | -66.7% |
+| **Three pipelines** | 168 | 960 | -82.5% |
+| **Nine pipelines** | 960 | 2552 | -62.4% |
 
 ![Benchmarks](docs/images/benchmarks.png)
 
@@ -515,9 +542,7 @@ Where every Orbitra pipeline behaviour is using the same setup as MediatR, i.e r
 
 ### Results (with predicates)
 
-Where every Orbitra pipeline behaviour is using the following setup, which means that every request is evaluating the predicate at runtime, which should generate a slower result than Mediatr when the amount of pipelines is increasing.
-
-> Note: this is a extreme case, in a real world example normally not every pipeline behaviour is registered with this maximum setup.
+Where every Orbitra pipeline behaviour is using the following setup for sync predicates:
 
 ```csharp
 .EnabledWhen((_, _, _) => true)
@@ -526,36 +551,7 @@ Where every Orbitra pipeline behaviour is using the following setup, which means
 .OtherwiseAll();
 ```
 
-#### Performance (Mean Execution Time)
-
-| Scenario                | Orbitra (ns) | MediatR (ns) | Relative Result |
-|------------------------|--------------:|--------------:|-----------------|
-| **One pipeline**       | 102.56        | 186.65        | **~1.82× faster** |
-| **Three pipelines**    | 240.32        | 295.10        | **~1.23× faster** |
-| **Nine pipelines**     | 967.80        | 904.42        | **MediatR ~6.5% faster** |
-
-Orbitra is consistently faster for 0–3 pipelines.  
-At 9 pipelines, MediatR becomes slightly faster, but Orbitra still allocates far less memory.
-
-#### Memory Usage
-
-| Scenario                | Orbitra (B) | MediatR (B) | Absolute Difference (B) | Reduction |
-|------------------------|-------------:|-------------:|-------------------------:|----------|
-| **One pipeline**       | 160          | 600          | 440                      | **-73.3%** |
-| **Three pipelines**    | 232          | 960          | 728                      | **-75.8%** |
-| **Nine pipelines**     | 960          | 2552         | 1592                     | **-62.4%** |
-
-Orbitra consistently uses dramatically less memory, even when MediatR becomes faster at extreme pipeline counts.
-
-![Benchmarks](docs/images/benchmarks_predicates.png)
-
----
-
-### Results (with async predicates)
-
-Where every Orbitra pipeline behaviour is using the following setup, which means that every request is evaluating the async predicate at runtime, which should generate a slower result than Mediatr when the amount of pipelines is increasing.
-
-> Note: this is a extreme case, in a real world example normally not every pipeline behaviour is registered with this maximum setup.
+And the following setup for async predicates:
 
 ```csharp
 .EnabledWhen((_, _, _) => Task.FromResult(true))
@@ -564,37 +560,68 @@ Where every Orbitra pipeline behaviour is using the following setup, which means
 .OtherwiseAll();
 ```
 
-###### Performance (Mean Execution Time)
+> **Important:** This benchmark is intentionally extreme.  
+> Real-world usage typically involves few behaviours and few rules — where Orbitra remains consistently faster and dramatically more memory efficient.
 
-| Scenario             | Orbitra (ns) | MediatR (ns) | Relative Result |
-|---------------------|-------------:|-------------:|-----------------|
-| **One pipeline**    | 141.36       | 191.36       | **~1.35× faster** |
-| **Three pipelines** | 342.59       | 300.98       | **MediatR ~12% faster** |
-| **Nine pipelines**  | 1,268.94     | 937.72       | **MediatR ~26% faster** |
+### Sync predicates: 
+![Benchmarks](docs/images/benchmarks_predicates.png)
 
-Orbitra is faster when pipeline depth is low (0–1).  
-At deeper pipelines (3+), MediatR becomes faster in raw execution time — but Orbitra remains far more memory-efficient.
+---
 
-#### Memory Usage
-
-| Scenario             | Orbitra (B) | MediatR (B) | Absolute Difference (B) | Reduction |
-|---------------------|------------:|------------:|-------------------------:|----------|
-| **One pipeline**    | 160         | 600         | 440                      | **-73.3%** |
-| **Three pipelines** | 232         | 960         | 728                      | **-75.8%** |
-| **Nine pipelines**  | 960         | 2,552       | 1,592                    | **-62.4%** |
-
-Even where MediatR becomes faster at higher pipeline counts, Orbitra continues to allocate **2–4× less memory** — which matters heavily under load, parallelism, and real-world message throughput.
+### Async predicates: 
 
 ![Benchmarks](docs/images/benchmarks_async_predicates.png)
 
+---
+
+### Why does Orbitra slow down here?
+
+Orbitra’s pipeline engine is compile-time generated and reflection-free.  
+However, fluent rules introduce **runtime predicate evaluation per request**. Each predicate adds:
+
+- Delegate invocation
+- Branch evaluation
+- Type/category checks
+
+When many behaviours are chained (like 9 in this benchmark), the cost of running these predicates dominates total execution time.
+
+MediatR, on the other hand, resolves its pipeline once and executes a simpler runtime chain with **no predicate gating per request**, which is why it can become slightly faster when many rule-heavy behaviours are stacked.
+
+> Even when Orbitra becomes slower than MediatR in the most extreme case (many behaviours + async predicates), it still allocates **2–4× less memory**.
+> 
+> Under real-world load and concurrency, lower allocation pressure can result in:
+> - fewer GC pauses  
+> - higher throughput  
+> - more predictable latency
+> 
+> So while MediatR can edge out Orbitra in raw execution time at extremely deep predicate-heavy pipelines, Orbitra maintains a significant memory advantage — which often matters more in production workloads.
+
+---
+
+### How to run benchmarks locally
+
+```bash
+# Ensure the right SDK is installed
+dotnet --info
+
+# Restore and build the benchmark project (example path)
+cd benchmarks/Orbitra.Benchmarks
+
+# Run in Release
+dotnet run -c Release
+
+# (Optional) export results as Markdown/CSV/JSON – see BenchmarkDotNet configs
+```
 ---
 
 ## Contributing
 
 We welcome issues and PRs! Please read:
 
-- **[CONTRIBUTING](./CONTRIBUTING.md)** for workflow, coding standards and checklist  
-- **[CLA](./CLA.md)** — before a PR is merged, each contributor must acknowledge the CLA by adding:
+- **[CONTRIBUTING](./CONTRIBUTING.md)**  
+- **[CLA](./CLA.md)**  
+
+Before merging, each contributor must acknowledge the CLA by adding:
 
 > `I have read and agree to the Orbitra CLA in CLA.md`
 
