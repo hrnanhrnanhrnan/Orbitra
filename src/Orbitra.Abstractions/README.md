@@ -1,4 +1,6 @@
 # Orbitra.Abstractions
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![NuGet - Orbitra.Abstractions](https://img.shields.io/nuget/v/Orbitra.Abstractions.svg?label=Orbitra.Abstractions&logo=nuget)](https://www.nuget.org/packages/Orbitra.Abstractions)
 
 **Orbitra.Abstractions** contains the core building blocks for working with the Orbitra dispatcher.  
 It provides lightweight **interfaces** to define your requests, handlers, and pipeline behaviours, without bringing in any dependencies like `Microsoft.Extensions.DependencyInjection`.
