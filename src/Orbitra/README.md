@@ -27,6 +27,14 @@ If you're integrating with Microsoft’s DI container, see
 
 ---
 
+## Install
+
+```bash
+dotnet add package Orbitra
+```
+
+---
+
 ## Core Concepts
 
 ### Requests
