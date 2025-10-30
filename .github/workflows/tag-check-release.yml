@@ -110,6 +110,8 @@ jobs:
       - id: getfw
         shell: bash
         run: |
+          set -euo pipefail
+
           FWS=$(xmllint --xpath "string(//TargetFrameworks)" "${{ steps.parse.outputs.project }}" 2>/dev/null || true)
           if [ -z "$FWS" ]; then
             FRAMEWORKS=$(xmllint --xpath "string(//TargetFramework)" "${{ steps.parse.outputs.project }}")
@@ -118,18 +120,21 @@ jobs:
           fi
 
           if [ "$FRAMEWORKS" = "netstandard2.0" ]; then
-            echo "is_netstandard=true" >> $GITHUB_OUTPUT
+            echo "is_netstandard=true" >> "$GITHUB_OUTPUT"
           else
-            echo "is_netstandard=false" >> $GITHUB_OUTPUT
+            echo "is_netstandard=false" >> "$GITHUB_OUTPUT"
           fi
 
           IFS=';' read -r -a arr <<< "$FRAMEWORKS"
           first="${arr[0]}"
-          echo "first_framework=$first" >> $GITHUB_OUTPUT
-          printf '%s\n' "${arr[@]}" | jq -R . | jq -s . > /tmp/frameworks.json
-          echo "frameworks=$(cat /tmp/frameworks.json)" >> $GITHUB_OUTPUT
-          jq '[ .[] | {framework: ., sdk: ( (.[3:] + ".x") ) } ]' /tmp/frameworks.json > /tmp/matrix.json
-          echo "matrix_json=$(cat /tmp/matrix.json)" >> $GITHUB_OUTPUT
+          echo "first_framework=$first" >> "$GITHUB_OUTPUT"
+
+          # compact JSON arrays for outputs (single line)
+          frameworks_json=$(printf '%s\n' "${arr[@]}" | jq -R . | jq -s -c .)
+          matrix_json=$(printf '%s\n' "${arr[@]}" | jq -R . | jq -s -c '[ .[] | {framework: ., sdk: ( (.[3:] + ".x") ) } ]')
+
+          echo "frameworks=$frameworks_json" >> "$GITHUB_OUTPUT"
+          echo "matrix_json=$matrix_json"   >> "$GITHUB_OUTPUT"
 
       - name: Cleanup tag on verify failure
         if: failure()
