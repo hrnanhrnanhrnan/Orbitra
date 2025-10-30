@@ -8,7 +8,6 @@
     <PackageIcon>assets/icon.png</PackageIcon>
   </PropertyGroup>
 
-  <!-- README per projekt: använd projektets egen README.md -->
   <PropertyGroup Condition="'$(IsPackable)' == 'true' and Exists('$(MSBuildProjectDirectory)/README.md')">
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
