@@ -1,5 +1,6 @@
 # Orbitra.DependencyInjection.Microsoft
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](../LICENSE)
+[![NuGet - Orbitra.DependencyInjection.Microsoft](https://img.shields.io/nuget/v/Orbitra.DependencyInjection.Microsoft.svg?label=Orbitra.DependencyInjection.Microsoft&logo=nuget)](https://www.nuget.org/packages/Orbitra.DependencyInjection.Microsoft)
 
 **Orbitra.DependencyInjection.Microsoft** provides a **first-class adapter** between **Orbitra (Core)** and `Microsoft.Extensions.DependencyInjection` (*IServiceCollection*).  
 It bundles the **Core dispatcher & pipeline engine** and **runtime abstractions** so you can wire Orbitra with one line into ASP.NET Core
