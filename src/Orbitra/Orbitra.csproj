@@ -15,18 +15,16 @@
     <ProjectReference Include="..\Orbitra.Abstractions\Orbitra.Abstractions.csproj" />
   </ItemGroup>
 
-  <!-- Builds the generator before packaging -->
+  <!-- Build generator before packing -->
   <Target Name="BuildAnalyzer" BeforeTargets="Pack">
     <MSBuild Projects="..\Orbitra.Generators\Orbitra.Generators.csproj"
              Targets="Build"
              Properties="Configuration=$(Configuration)" />
   </Target>
 
-  <!-- Package the generator as an analyzer -->
+  <!-- Ship generator as analyzer -->
   <ItemGroup>
     <None Include="..\Orbitra.Generators\bin\$(Configuration)\netstandard2.0\Orbitra.Generators.dll"
-          Pack="true"
-          PackagePath="analyzers/dotnet/cs"
-          Visible="false" />
+          Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
   </ItemGroup>
 </Project>

@@ -1,38 +1,18 @@
 <Project>
   <PropertyGroup>
+    <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
     <UseLocalPackages Condition="'$(UseLocalPackages)' == ''">true</UseLocalPackages>
-    <OrbitraVersion>1.0.0-dev.13</OrbitraVersion>
-    <OrbitraDIMicrosoftVersion>1.0.0-dev.13</OrbitraDIMicrosoftVersion>
+
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AnalysisLevel>latest</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <NoWarn>$(NoWarn);1591</NoWarn>
-    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(IsPackable)' == 'true' and Exists('README.md')">
-    <PackageReadmeFile>README.md</PackageReadmeFile>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(IsPackable)' == 'true'">
-    <PackageIcon>assets/logo.png</PackageIcon>
-    <RepositoryUrl>https://github.com/hrnanhrnanhrnan/Orbitra</RepositoryUrl>
-    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
-    <PublishRepositoryUrl>true</PublishRepositoryUrl>
-    <IsPackable>true</IsPackable>
-  </PropertyGroup>
-
-  <!-- Pack README, LICENSE, NOTICE and logo -->
-  <ItemGroup Condition="'$(IsPackable)' == 'true'">
-    <None Include="$(MSBuildThisFileDirectory)assets/logo.png"
-          Pack="true"
-          PackagePath="assets/logo.png"
-          Visible="false" />
-
-    <None Include="$(MSBuildThisFileDirectory)LICENSE" Pack="true" PackagePath="" Visible="false" />
-    <None Include="$(MSBuildThisFileDirectory)NOTICE"  Pack="true" PackagePath="" Visible="false" Condition="Exists('$(MSBuildThisFileDirectory)NOTICE')" />
-    <None Include="README.md" Pack="true" PackagePath="\" />
+  <!-- SourceLink -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="1.*" PrivateAssets="All" />
   </ItemGroup>
 
   <!-- Core-dispatcher generator -->
@@ -65,10 +45,6 @@
   <ProjectReference Include="$(MSBuildThisFileDirectory)src/Orbitra.Generators.DIMicrosoft/Orbitra.Generators.DIMicrosoft.csproj"
                     OutputItemType="Analyzer"
                     ReferenceOutputAssembly="false" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="1.*" PrivateAssets="All" />
   </ItemGroup>
 
 </Project>
