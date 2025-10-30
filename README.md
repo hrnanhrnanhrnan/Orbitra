@@ -472,7 +472,7 @@ This matches tests:
 
 ## Benchmarks
 
-Orbitra has been benchmarked against MediatR to ensure **speed** and **low memory usage**.
+MediatR is a great library and widely used in .NET applications. Orbitra targets similar scenarios but focuses specifically on compile-time dispatch and performance-critical workloads. The following benchmarks show typical differences in execution time and memory allocation.
 
 We ran benchmarks using [BenchmarkDotNet](https://benchmarkdotnet.org/):
 - **No pipeline** – basic dispatch with no extra behaviours
