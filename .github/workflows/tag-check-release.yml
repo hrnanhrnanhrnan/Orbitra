@@ -41,9 +41,9 @@ jobs:
             exit 1
           fi
 
-          git fetch --all --tags --prune
-
-          tag_ref="${GITHUB_REF#refs/tags/}"
+          git fetch origin "refs/heads/release/*:refs/remotes/origin/release/*" --prune
+          
+          tag_ref="${GITHUB_REF#refs/tags/}"   # v1.0.0
           tag_ver="${tag_ref#v}"
           tag_sha="$(git rev-list -n 1 "${GITHUB_REF}")"
 
