@@ -1,5 +1,6 @@
 # Orbitra (Core)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![NuGet - Orbitra](https://img.shields.io/nuget/v/Orbitra.svg?label=Orbitra&logo=nuget)](https://www.nuget.org/packages/Orbitra)
 
 **Orbitra.Core** is the heart of the Orbitra ecosystem.  
 It provides:
