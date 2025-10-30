@@ -593,7 +593,7 @@ Even where MediatR becomes faster at higher pipeline counts, Orbitra continues t
 
 We welcome issues and PRs! Please read:
 
-- **[CONTRIBUTING](./CONTRIBUTING)** for workflow, coding standards and checklist  
+- **[CONTRIBUTING](./CONTRIBUTING.md)** for workflow, coding standards and checklist  
 - **[CLA](./CLA.md)** — before a PR is merged, each contributor must acknowledge the CLA by adding:
 
 > `I have read and agree to the Orbitra CLA in CLA.md`
