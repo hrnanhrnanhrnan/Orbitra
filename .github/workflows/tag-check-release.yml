@@ -176,6 +176,26 @@ jobs:
         with:
           user: ${{ secrets.NUGET_USER }}
 
+      - name: Read tag annotation (release notes)
+        id: tagmsg
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref="${GITHUB_REF#refs/tags/}"
+
+          # Does Annotation exist?
+          if git cat-file -t "refs/tags/$ref" 2>/dev/null | grep -q '^tag$'; then
+            notes="$(git for-each-ref "refs/tags/$ref" --format='%(contents)')"
+          else
+            notes=""
+          fi
+
+          {
+            echo "body<<EOF"
+            printf '%s\n' "$notes"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
@@ -265,6 +285,26 @@ jobs:
         id: login
         with:
           user: ${{ secrets.NUGET_USER }}
+
+      - name: Read tag annotation (release notes)
+        id: tagmsg
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref="${GITHUB_REF#refs/tags/}"
+
+          # Does Annotation exist?
+          if git cat-file -t "refs/tags/$ref" 2>/dev/null | grep -q '^tag$'; then
+            notes="$(git for-each-ref "refs/tags/$ref" --format='%(contents)')"
+          else
+            notes=""
+          fi
+
+          {
+            echo "body<<EOF"
+            printf '%s\n' "$notes"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Create Release
         if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
