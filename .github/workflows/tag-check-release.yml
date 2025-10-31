@@ -199,6 +199,10 @@ jobs:
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ needs.detect.outputs.packageId }} - v${{ needs.detect.outputs.version }}
+          tag_name: ${{ github.ref_name }}        # ensure we attach to the pushed tag
+          body: ${{ steps.tagmsg.outputs.body }}  # tag annotation as release notes (optional)
+          prerelease: ${{ contains(needs.detect.outputs.version, '-') }}
           files: |
             ./nupkgs/*.nupkg
             ./nupkgs/*.snupkg
@@ -310,6 +314,10 @@ jobs:
         if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ needs.detect.outputs.packageId }} - v${{ needs.detect.outputs.version }}
+          tag_name: ${{ github.ref_name }}
+          body: ${{ steps.tagmsg.outputs.body }}
+          prerelease: ${{ contains(needs.detect.outputs.version, '-') }}
           files: |
             ./nupkgs/*.nupkg
             ./nupkgs/*.snupkg
