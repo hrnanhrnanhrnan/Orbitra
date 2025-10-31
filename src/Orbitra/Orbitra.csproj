@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
     <Nullable>enable</Nullable>
@@ -9,6 +9,9 @@
     <IsPackable>true</IsPackable>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+
+    <!-- Ensure Pack depends on building the analyzer -->
+    <PackDependsOn>BuildAnalyzer;$(PackDependsOn)</PackDependsOn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,7 +19,7 @@
   </ItemGroup>
 
   <!-- Build generator before packing -->
-  <Target Name="BuildAnalyzer" BeforeTargets="Pack">
+  <Target Name="BuildAnalyzer" BeforeTargets="Pack" Condition="'$(NoBuild)' != 'true'">
     <MSBuild Projects="..\Orbitra.Generators\Orbitra.Generators.csproj"
              Targets="Build"
              Properties="Configuration=$(Configuration)" />

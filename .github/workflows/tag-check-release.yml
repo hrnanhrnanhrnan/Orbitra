@@ -20,10 +20,11 @@ jobs:
     outputs:
       project: ${{ steps.parse.outputs.project }}
       packageId: ${{ steps.parse.outputs.packageId }}
-      version: ${{ steps.parse.outputs.version }}
+      version: ${{ steps.verify.outputs.version }}
       frameworks: ${{ steps.getfw.outputs.frameworks }}
       matrix_json: ${{ steps.getfw.outputs.matrix_json }}
       first_framework: ${{ steps.getfw.outputs.first_framework }}
+      last_framework: ${{ steps.getfw.outputs.last_framework }}
       is_netstandard: ${{ steps.getfw.outputs.is_netstandard }}
     steps:
       - uses: actions/checkout@v4
@@ -42,13 +43,13 @@ jobs:
             exit 1
           fi
 
-          # fetch only release branches (avoid tag clobber)
+          # fetch only release branches
           git fetch origin "refs/heads/release/*:refs/remotes/origin/release/*" --prune
 
-          ref="${GITHUB_REF#refs/tags/}"      # e.g. core/v1.0.0
-          pkg="${ref%%/*}"                    # core | abstractions | di-microsoft
-          tag="${ref#*/}"                     # v1.0.0
-          ver="${tag#v}"                      # 1.0.0
+          ref="${GITHUB_REF#refs/tags/}"   # e.g. core/v1.0.0
+          pkg="${ref%%/*}"                 # core|abstractions|di-microsoft
+          tag="${ref#*/}"                  # v1.0.0
+          ver="${tag#v}"                   # 1.0.0
           expected="release/${pkg}/v${ver}"
 
           case "$pkg" in
@@ -67,9 +68,8 @@ jobs:
             exit 1
           fi
 
-          echo "pkg=${pkg}"       >> $GITHUB_OUTPUT
-          echo "version=${ver}"   >> $GITHUB_OUTPUT
-          echo "tag=${tag}"       >> $GITHUB_OUTPUT
+          echo "pkg=${pkg}"     >> "$GITHUB_OUTPUT"
+          echo "version=${ver}" >> "$GITHUB_OUTPUT"
 
       - id: parse
         shell: bash
@@ -93,25 +93,20 @@ jobs:
               ;;
           esac
 
-          echo "project=$PROJECT"     >> $GITHUB_OUTPUT
-          echo "packageId=$PACKAGEID" >> $GITHUB_OUTPUT
-          echo "version=$VER"         >> $GITHUB_OUTPUT
+          echo "project=$PROJECT"     >> "$GITHUB_OUTPUT"
+          echo "packageId=$PACKAGEID" >> "$GITHUB_OUTPUT"
+          echo "version=$VER"         >> "$GITHUB_OUTPUT"
 
-      - name: Ensure tools (xmllint, jq)
+      - name: Ensure tools
         shell: bash
         run: |
-          if ! command -v xmllint >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y libxml2-utils
-          fi
-          if ! command -v jq >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y jq
-          fi
+          sudo apt-get update
+          sudo apt-get install -y libxml2-utils jq
 
       - id: getfw
         shell: bash
         run: |
           set -euo pipefail
-
           FWS=$(xmllint --xpath "string(//TargetFrameworks)" "${{ steps.parse.outputs.project }}" 2>/dev/null || true)
           if [ -z "$FWS" ]; then
             FRAMEWORKS=$(xmllint --xpath "string(//TargetFramework)" "${{ steps.parse.outputs.project }}")
@@ -127,14 +122,17 @@ jobs:
 
           IFS=';' read -r -a arr <<< "$FRAMEWORKS"
           first="${arr[0]}"
-          echo "first_framework=$first" >> "$GITHUB_OUTPUT"
+          len=${#arr[@]}
+          last="${arr[$((len-1))]}"
 
-          # compact JSON arrays for outputs (single line)
+          echo "first_framework=$first" >> "$GITHUB_OUTPUT"
+          echo "last_framework=$last"   >> "$GITHUB_OUTPUT"
+
           frameworks_json=$(printf '%s\n' "${arr[@]}" | jq -R . | jq -s -c .)
           matrix_json=$(printf '%s\n' "${arr[@]}" | jq -R . | jq -s -c '[ .[] | {framework: ., sdk: ( (.[3:] + ".x") ) } ]')
 
           echo "frameworks=$frameworks_json" >> "$GITHUB_OUTPUT"
-          echo "matrix_json=$matrix_json"   >> "$GITHUB_OUTPUT"
+          echo "matrix_json=$matrix_json"     >> "$GITHUB_OUTPUT"
 
       - name: Cleanup tag on verify failure
         if: failure()
@@ -178,6 +176,26 @@ jobs:
         with:
           user: ${{ secrets.NUGET_USER }}
 
+      - name: Read tag annotation (release notes)
+        id: tagmsg
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref="${GITHUB_REF#refs/tags/}"
+
+          # Does Annotation exist?
+          if git cat-file -t "refs/tags/$ref" 2>/dev/null | grep -q '^tag$'; then
+            notes="$(git for-each-ref "refs/tags/$ref" --format='%(contents)')"
+          else
+            notes=""
+          fi
+
+          {
+            echo "body<<EOF"
+            printf '%s\n' "$notes"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
@@ -220,8 +238,39 @@ jobs:
       - name: Test
         run: dotnet test ${{ needs.detect.outputs.project }} -c Release --no-build -f ${{ matrix.framework }}
 
+      # Install both SDKs on the row that will pack
+      - uses: actions/setup-dotnet@v4
+        if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+
+        # Build analyzers for the package that is being packed
+      - name: Build analyzers (if needed)
+        if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ needs.detect.outputs.packageId }}" in
+            "Orbitra")
+              dotnet build src/Orbitra.Generators/Orbitra.Generators.csproj -c Release
+              ;;
+            "Orbitra.DependencyInjection.Microsoft")
+              dotnet build src/Orbitra.Generators.DIMicrosoft/Orbitra.Generators.DIMicrosoft.csproj -c Release
+              ;;
+            *)
+              echo "No analyzers to build for ${{ needs.detect.outputs.packageId }}"
+              ;;
+          esac
+
+      # Build all TFMs before pack so --no-build can pack both
+      - name: Build all frameworks for pack
+        if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
+        run: dotnet build ${{ needs.detect.outputs.project }} -c Release --no-restore
+
       - name: Pack
-        if: ${{ matrix.framework == needs.detect.outputs.first_framework }}
+        if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
         run: >
           dotnet pack ${{ needs.detect.outputs.project }}
           -c Release
@@ -231,14 +280,34 @@ jobs:
           -p:PackageId=${{ needs.detect.outputs.packageId }}
 
       - name: NuGet login (OIDC → temp API key)
-        if: ${{ matrix.framework == needs.detect.outputs.first_framework }}
+        if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
         uses: NuGet/login@v1
         id: login
         with:
           user: ${{ secrets.NUGET_USER }}
 
+      - name: Read tag annotation (release notes)
+        id: tagmsg
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref="${GITHUB_REF#refs/tags/}"
+
+          # Does Annotation exist?
+          if git cat-file -t "refs/tags/$ref" 2>/dev/null | grep -q '^tag$'; then
+            notes="$(git for-each-ref "refs/tags/$ref" --format='%(contents)')"
+          else
+            notes=""
+          fi
+
+          {
+            echo "body<<EOF"
+            printf '%s\n' "$notes"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Create Release
-        if: ${{ matrix.framework == needs.detect.outputs.first_framework }}
+        if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
         uses: softprops/action-gh-release@v2
         with:
           files: |
@@ -248,7 +317,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Push to NuGet
-        if: ${{ matrix.framework == needs.detect.outputs.first_framework }}
+        if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
         run: >
           dotnet nuget push "./nupkgs/*"
           --api-key "${{ steps.login.outputs.NUGET_API_KEY }}"
