@@ -226,6 +226,24 @@ jobs:
             8.0.x
             9.0.x
 
+        # Build analyzers for the package that is being packed
+      - name: Build analyzers (if needed)
+        if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ needs.detect.outputs.packageId }}" in
+            "Orbitra")
+              dotnet build src/Orbitra.Generators/Orbitra.Generators.csproj -c Release
+              ;;
+            "Orbitra.DependencyInjection.Microsoft")
+              dotnet build src/Orbitra.Generators.DIMicrosoft/Orbitra.Generators.DIMicrosoft.csproj -c Release
+              ;;
+            *)
+              echo "No analyzers to build for ${{ needs.detect.outputs.packageId }}"
+              ;;
+          esac
+
       # Build all TFMs before pack so --no-build can pack both
       - name: Build all frameworks for pack
         if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
