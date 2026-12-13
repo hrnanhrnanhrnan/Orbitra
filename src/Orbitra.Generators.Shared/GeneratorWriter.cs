@@ -11,7 +11,7 @@ internal sealed class GeneratorWriter
     {
         if (line.Length > 0)
         {
-            _sb.Append(new string(' ', _indentation * 4));
+            _sb.Append(' ', _indentation * 4);
         }
 
         _sb.AppendLine(line);

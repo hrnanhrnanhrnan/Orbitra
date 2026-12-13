@@ -21,10 +21,6 @@ jobs:
       project: ${{ steps.parse.outputs.project }}
       packageId: ${{ steps.parse.outputs.packageId }}
       version: ${{ steps.verify.outputs.version }}
-      frameworks: ${{ steps.getfw.outputs.frameworks }}
-      matrix_json: ${{ steps.getfw.outputs.matrix_json }}
-      first_framework: ${{ steps.getfw.outputs.first_framework }}
-      last_framework: ${{ steps.getfw.outputs.last_framework }}
       is_netstandard: ${{ steps.getfw.outputs.is_netstandard }}
     steps:
       - uses: actions/checkout@v4
@@ -120,20 +116,6 @@ jobs:
             echo "is_netstandard=false" >> "$GITHUB_OUTPUT"
           fi
 
-          IFS=';' read -r -a arr <<< "$FRAMEWORKS"
-          first="${arr[0]}"
-          len=${#arr[@]}
-          last="${arr[$((len-1))]}"
-
-          echo "first_framework=$first" >> "$GITHUB_OUTPUT"
-          echo "last_framework=$last"   >> "$GITHUB_OUTPUT"
-
-          frameworks_json=$(printf '%s\n' "${arr[@]}" | jq -R . | jq -s -c .)
-          matrix_json=$(printf '%s\n' "${arr[@]}" | jq -R . | jq -s -c '[ .[] | {framework: ., sdk: ( (.[3:] + ".x") ) } ]')
-
-          echo "frameworks=$frameworks_json" >> "$GITHUB_OUTPUT"
-          echo "matrix_json=$matrix_json"     >> "$GITHUB_OUTPUT"
-
       - name: Cleanup tag on verify failure
         if: failure()
         shell: bash
@@ -223,36 +205,30 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    strategy:
-      matrix:
-        include: ${{ fromJSON(needs.detect.outputs.matrix_json) }}
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: ${{ matrix.sdk }}
-
-      - name: Restore
-        run: dotnet restore ${{ needs.detect.outputs.project }}
-
-      - name: Build
-        run: dotnet build ${{ needs.detect.outputs.project }} -c Release --no-restore -f ${{ matrix.framework }}
-
-      - name: Test
-        run: dotnet test ${{ needs.detect.outputs.project }} -c Release --no-build -f ${{ matrix.framework }}
-
-      # Install both SDKs on the row that will pack
-      - uses: actions/setup-dotnet@v4
-        if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
         with:
           dotnet-version: |
-            8.0.x
             9.0.x
+            10.0.x
+            11.0.x
 
-        # Build analyzers for the package that is being packed
+      - name: Verify package version
+        env:
+          PROJECT: ${{ needs.detect.outputs.project }}
+          RELEASE_VERSION: ${{ needs.detect.outputs.version }}
+        run: |
+          version="$(dotnet msbuild "$PROJECT" -getProperty:PackageVersion)"
+          if [ "$version" != "$RELEASE_VERSION" ]; then
+            echo "Package version '$version' does not match tag version '$RELEASE_VERSION'."
+            exit 1
+          fi
+
+      - name: Test
+        run: dotnet test tests/Orbitra.Tests/Orbitra.Tests.csproj -c Release
+
       - name: Build analyzers (if needed)
-        if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
         shell: bash
         run: |
           set -euo pipefail
@@ -268,23 +244,18 @@ jobs:
               ;;
           esac
 
-      # Build all TFMs before pack so --no-build can pack both
+      # The test project does not build every package target.
       - name: Build all frameworks for pack
-        if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
-        run: dotnet build ${{ needs.detect.outputs.project }} -c Release --no-restore
+        run: dotnet build ${{ needs.detect.outputs.project }} -c Release
 
       - name: Pack
-        if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
         run: >
           dotnet pack ${{ needs.detect.outputs.project }}
           -c Release
           --no-build
           --output ./nupkgs
-          -p:Version=${{ needs.detect.outputs.version }}
-          -p:PackageId=${{ needs.detect.outputs.packageId }}
 
       - name: NuGet login (OIDC → temp API key)
-        if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
         uses: NuGet/login@v1
         id: login
         with:
@@ -311,7 +282,6 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Create Release
-        if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
         uses: softprops/action-gh-release@v2
         with:
           name: ${{ needs.detect.outputs.packageId }} - v${{ needs.detect.outputs.version }}
@@ -325,7 +295,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Push to NuGet
-        if: ${{ matrix.framework == needs.detect.outputs.last_framework }}
         run: >
           dotnet nuget push "./nupkgs/*"
           --api-key "${{ steps.login.outputs.NUGET_API_KEY }}"

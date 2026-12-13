@@ -3,6 +3,7 @@
     <TargetFramework>netstandard2.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <PackageId>Orbitra.Abstractions</PackageId>
+    <VersionPrefix>1.0.1</VersionPrefix>
     <Description>Runtime types for the Orbitra ecosystem</Description>
     <IsPackable>true</IsPackable>
     <IncludeSymbols>true</IncludeSymbols>
